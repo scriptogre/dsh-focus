@@ -7,6 +7,8 @@ Keep three chats in focus across all workspaces on one DeepSeek Harness Web host
 `dsh-focus-parallel-sessions-limit` adds three dots to the New session row.
 
 - Send a message to claim a dot. Reading a chat does not claim one.
+- The sidebar shows focused chats by default. Choose **Browse chats** for normal search, workspaces, and archive filters.
+- Click the dots and check **Only show focused chats** to return. Your browser remembers the choice.
 - Click the dots to open a chat or choose **Set aside**. This does not archive or delete the chat.
 - Wait for a running chat and its subagents to finish before setting it aside.
 - At three, a fourth send is refused. Your draft stays in the composer. Nothing starts automatically.

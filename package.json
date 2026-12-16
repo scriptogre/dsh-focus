@@ -1,6 +1,6 @@
 {
   "name": "dsh-focus",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Keep three chats in focus in DeepSeek Harness.",
   "type": "module",
   "engines": { "dsh": "^0.3.0-rc.2" },
