@@ -1,92 +1,107 @@
 window.__ModuleLoader__.load({
   id: 'dsh-focus',
   factory(require) {
-    const { createElement: h, Fragment, useState, useRef, useEffect, useCallback, useId } = require('react')
+    const { createElement: h, Fragment, useState, useRef, useEffect, useCallback, useId, useSyncExternalStore } = require('react')
     const name = 'dsh-focus-parallel-sessions-limit'
     const preference = 'dsh-focus.onlyFocused'
     function readPreference() {
       try { return localStorage.getItem(preference) !== 'false' } catch { return true }
     }
 
-    function getTitle(session, chat, index) {
-      return session?.title || `${session?.displayTitle || new Date(chat.since).toLocaleString()} · ${index + 1}`
+    function createChatList() {
+      let items = null
+      const listeners = new Set()
+      return {
+        getSnapshot: () => items,
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+        update(next) {
+          if (JSON.stringify(items) === JSON.stringify(next)) return
+          items = next
+          for (const listener of listeners) listener()
+        },
+      }
+    }
+
+    const icons = {
+      all: 'M6 4h8M6 8h8M6 12h8M2 4h.3M2 8h.3M2 12h.3',
+      only: 'M6 2H4a2 2 0 0 0-2 2v2m8-4h2a2 2 0 0 1 2 2v2M2 10v2a2 2 0 0 0 2 2h2m4 0h2a2 2 0 0 0 2-2v-2M6 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+      aside: 'M7 3H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h3M6 8h8m-3-3 3 3-3 3',
+      open: 'M5 12l-3 2V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5Z',
+    }
+    function renderIcon(key) {
+      return h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: icons[key] }))
     }
 
     const css = `
       .dsf-row { display:flex; flex:1; min-width:0; align-items:center; border-radius:10px;
         background:var(--dsw-alias-bg-layer-1); }
       .dsf-row [data-slot-children="sidebar.session.action"] { flex:1; min-width:0; }
-      .dsf-dots, .dsf-menu button { border:0; background:transparent; color:inherit; font:inherit;
-        border-radius:7px; cursor:pointer; padding:6px; }
-      .dsf-dots { display:flex; align-items:center; justify-content:center; gap:4px; min-height:32px;
-        padding:0 5px; color:var(--dsw-alias-label-secondary); }
-      .dsf-row .dsf-dots { padding:0 10px; }
-      .dsf-dots[data-full=true] { color:var(--dsw-alias-state-warn-primary); }
-      .dsf-dots span { box-sizing:border-box; width:6px; height:6px; border-radius:50%; border:1px solid currentColor; }
+      .dsf-dots, .dsf-switch { display:flex; align-items:center; justify-content:center; gap:3px; cursor:pointer;
+        width:32px; height:32px; border:0; border-radius:7px; padding:0; background:transparent;
+        color:var(--dsw-alias-label-secondary); }
+      .dsf-row .dsf-dots { margin-inline-end:4px; }
+      .dsf-dots span { box-sizing:border-box; width:5px; height:5px; border-radius:50%; border:1px solid currentColor; }
       .dsf-dots span[data-filled=true] { background:currentColor; }
-      .dsf-dots:hover, .dsf-menu button:enabled:hover { background:var(--dsw-alias-bg-layer-2); }
-      .dsf-dots:focus-visible, .dsf-menu button:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); }
-      .dsf-menu { box-sizing:border-box; position:fixed; inset:auto; margin:0; padding:8px; width:min(312px, 100vw - 16px);
-        max-height:calc(100dvh - 16px); overflow:auto; background:var(--dsw-alias-bg-overlay);
-        color:var(--dsw-alias-label-primary); border:1px solid var(--dsw-alias-border-l1); border-radius:12px;
-        box-shadow:0 4px 18px var(--dsw-alias-border-l1); font:inherit; font-size:13px; }
-      .dsf-menu header { padding:5px 6px; font-weight:600; }
-      .dsf-menu p { margin:4px 6px; color:var(--dsw-alias-label-secondary); }
-      .dsf-menu section { display:flex; gap:8px; align-items:center; }
-      .dsf-menu button { min-height:34px; }
-      .dsf-menu .dsf-title { flex:1; text-align:start; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-      .dsf-menu .dsf-aside { flex:none; color:var(--dsw-alias-label-secondary); font-size:12px; }
-      .dsf-menu button:disabled { cursor:default; }
-      .dsf-filter { display:flex; align-items:center; gap:8px; padding:9px 6px 3px; margin-top:5px;
-        border-top:1px solid var(--dsw-alias-border-l1); cursor:pointer; }
-      .dsf-filter input { margin:0; accent-color:var(--dsw-alias-brand-primary); }
+      .dsf-dots:hover, .dsf-dots[aria-expanded=true], .dsf-switch:hover { color:var(--dsw-alias-label-primary);
+        background:var(--dsw-alias-bg-layer-2); }
       .dsf-list { min-width:0; color:var(--dsw-alias-label-primary); font-size:14px; }
       .dsf-list header { display:flex; align-items:center; justify-content:space-between; min-height:36px;
-        padding-inline-start:var(--dsh-sidebar-row-padding); font-size:13px; font-weight:600; }
-      .dsf-list button { background:transparent; color:inherit; font:inherit; cursor:pointer; border:0;
+        padding-inline-start:var(--dsh-sidebar-row-padding); font-size:13px; font-weight:500; color:var(--dsw-alias-label-secondary); }
+      .dsf-chat { display:flex; align-items:center; gap:9px; width:100%; min-height:36px; text-align:start;
+        background:transparent; color:inherit; font:inherit; cursor:pointer; border:0;
         padding:7px var(--dsh-sidebar-row-padding); border-radius:8px; }
-      .dsf-list header button, .dsf-list p { font-size:12px; font-weight:400; color:var(--dsw-alias-label-secondary); }
-      .dsf-list p { margin:6px var(--dsh-sidebar-row-padding); }
-      .dsf-list button:hover, .dsf-list button[aria-current=true] { background:var(--dsw-alias-bg-layer-2); }
-      .dsf-list button:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:-2px; }
-      .dsf-chat { display:flex; align-items:center; gap:9px; width:100%; min-height:36px; text-align:start; }
+      .dsf-list p { margin:6px var(--dsh-sidebar-row-padding); font-size:13px; }
+      .dsf-chat:enabled:hover, .dsf-chat[aria-current=true] { background:var(--dsw-alias-bg-layer-2); }
+      .dsf-dots:focus-visible, .dsf-list button:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:-2px; }
       .dsf-chat span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-      .dsf-chat:disabled, .dsf-menu .dsf-title:disabled { color:var(--dsw-alias-label-secondary); cursor:default; }
+      .dsf-chat:disabled { color:var(--dsw-alias-label-secondary); cursor:default; }
       .dsf-chat::before { content:''; flex:none; width:6px; height:6px; border-radius:50%; }
-      .dsf-chat[data-status=busy]::before { background:var(--dsw-alias-state-success-primary); }
-      .dsf-chat[data-status=pending]::before { background:var(--dsw-alias-state-warn-primary); border-radius:1px; transform:rotate(45deg); }
+      .dsf-chat[data-status=busy]::before { box-sizing:border-box; border:1px solid currentColor; }
+      .dsf-chat[data-status=pending]::before { background:currentColor; border-radius:1px; transform:rotate(45deg); }
       .dsf-chat[data-status=unread]::before { background:var(--dsw-alias-brand-primary); }
     `
 
     return {
-      inject: ['slots', 'locale', 'uiWorkspace'],
+      inject: ['slots', 'locale', 'uiWorkspace', 'contextMenus'],
       apply(ctx) {
         ctx.locale.register(name, {
-          en: { title: 'Chats in focus', aside: 'Set aside', busy: 'Running', empty: 'Send a message to add a chat.',
-            only: 'Only show focused chats', browse: 'Browse chats', pending: 'Waiting for you', unread: 'Unread', archived: 'Archived',
-            full: 'Set one aside before starting another.', allBusy: 'Wait for a chat to finish, then set it aside.',
+          en: { title: 'In focus', aside: 'Set aside', busy: 'Running', empty: 'Send a message to add a chat.',
+            only: 'Show focused chats', all: 'Show all chats', open: 'Open focused chat', pending: 'Waiting for you', unread: 'Unread', archived: 'Archived',
             unavailable: 'Could not load chats. Try again.',
             failed: 'Could not set this chat aside. Check if it is still running.', wait: 'Loading…' },
           zh: { title: '专注对话', aside: '搁置', busy: '运行中', empty: '发送消息即可添加对话。',
-            only: '仅显示专注对话', browse: '浏览对话', pending: '等待回复', unread: '未读', archived: '已归档',
-            full: '先搁置一个对话，再开始新对话。', allBusy: '请等待一个对话结束，然后将其搁置。',
+            only: '仅显示专注对话', all: '显示所有对话', open: '打开专注对话', pending: '等待回复', unread: '未读', archived: '已归档',
             unavailable: '无法加载对话，请重试。',
             failed: '无法搁置此对话，请检查它是否仍在运行。', wait: '加载中…' },
         })
         const t = ctx.locale.bind(name)
+        const menus = ctx.contextMenus
+        function getTitle(session, chat, index, archived) {
+          const title = session?.title || `${session?.displayTitle || new Date(chat.since).toLocaleString()} · ${index + 1}`
+          return archived ? `${t('archived')}: ${title}` : title
+        }
 
-        function ShowChats({ chats, browse, useSessions, useSessionStatus, useContextMenu, useWorkspaces }) {
+        for (const key of Object.keys(icons)) {
+          ctx.slots.inject('contextMenu.icon', () => ctx.slots.register(
+            { name: 'contextMenu.icon', key: `${name}.${key}` }, () => renderIcon(key)))
+        }
+
+        function ShowChats({ list, browse, useSessions, useSessionStatus, useContextMenu }) {
+          const chats = useSyncExternalStore(list.subscribe, list.getSnapshot)
           const byId = useSessions(s => s.byId)
           const statuses = useSessionStatus(s => s)
-          const archived = useWorkspaces(s => s.archivedSessionIds)
           const { getTriggerProps } = useContextMenu()
           return h('nav', { className: 'dsf-list', 'aria-label': t('title') },
-            h('header', null, t('title'), h('button', { type: 'button', onClick: browse }, t('browse'))),
+            h('header', null, t('title'), h('button', { type: 'button', className: 'dsf-switch',
+              onClick: browse, title: t('all'), 'aria-label': t('all') }, renderIcon('all'))),
             !chats ? h('p', null, t('wait')) : !chats.length ? h('p', null, t('empty')) :
-              chats.map((chat, i) => {
+              chats.map(chat => {
                 const session = byId[chat.id]
-                const disabled = archived.includes(chat.id)
-                const label = (disabled ? `${t('archived')}: ` : '') + getTitle(session, chat, i)
+                const { label, archived: disabled } = chat
                 const state = statuses.get(chat.id)
                 const status = state?.pendingInteraction ? 'pending' : state?.running ? 'busy' : state?.completionUnread ? 'unread' : null
                 const caption = status ? `${label}, ${t(status)}` : label
@@ -100,37 +115,44 @@ window.__ModuleLoader__.load({
         }
 
         function ShowFocus({ wide, children, useSessions, useWorkspaces }) {
-          const menu = useRef(null)
+          const opener = useId()
           const trigger = useRef(null)
-          const menuId = useId()
+          const expanded = useSyncExternalStore(menus.opener.subscribe, () => menus.opener.getSnapshot() === opener)
           const [chats, setChats] = useState(null)
-          const [notice, setNotice] = useState('')
-          const [saving, setSaving] = useState(false)
-          const [expanded, setExpanded] = useState(false)
+          const [unavailable, setUnavailable] = useState(false)
           const [onlyFocused, setOnlyFocused] = useState(readPreference)
           const sequence = useRef(0)
           const running = useSessions(s => s.ids.filter(id => s.byId[id]?.running).join(','))
           const byId = useSessions(s => s.byId)
           const archived = useWorkspaces(s => s.archivedSessionIds)
           const count = chats?.length
-          const atLimit = count === 3
-          const title = count == null ? t(notice || 'wait') : `${t('title')} · ${count}/3`
+          const title = unavailable ? t('unavailable') : count == null ? t('wait') : `${t('title')} · ${count}/3`
 
-          function changeFilter(enabled) {
+          const changeFilter = useCallback(enabled => {
             setOnlyFocused(enabled)
             try { localStorage.setItem(preference, String(enabled)) } catch { /* Keep the tab preference without browser storage. */ }
-          }
+          }, [])
+
+          const [list] = useState(createChatList)
+          useEffect(() => {
+            list.update(chats?.map((chat, i) => {
+              const hidden = archived.includes(chat.id)
+              return { ...chat, archived: hidden, label: getTitle(byId[chat.id], chat, i, hidden) }
+            }) ?? null)
+          }, [list, chats, archived, byId])
 
           // Leave DSH's workspace browser registered underneath. Restore it on collapse, failure or opt-out.
-          const filtered = wide && onlyFocused && notice !== 'unavailable'
-          const members = JSON.stringify(chats?.map(({ id, since }) => ({ id, since })) ?? null)
+          const filtered = wide && onlyFocused && !unavailable
           useEffect(() => {
             if (!filtered) return
-            const items = JSON.parse(members)
+            function browse() {
+              trigger.current?.focus()
+              changeFilter(false)
+            }
             const slot = 'sidebar.workspaces'
             return ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, priority: -1 },
-              props => h(ShowChats, { ...props, chats: items, browse: () => changeFilter(false) })))
-          }, [filtered, members])
+              props => h(ShowChats, { ...props, list, browse })))
+          }, [filtered, list, changeFilter])
 
           const refresh = useCallback(async () => {
             const current = ++sequence.current
@@ -140,95 +162,71 @@ window.__ModuleLoader__.load({
               const next = await response.json()
               if (sequence.current === current) {
                 setChats(next)
-                setNotice(previous => previous === 'unavailable' ? '' : previous)
+                setUnavailable(false)
               }
             } catch {
-              if (sequence.current === current) setNotice('unavailable')
+              if (sequence.current === current) setUnavailable(true)
             }
           }, [])
 
           useEffect(() => { refresh() }, [running, refresh])
           useEffect(() => {
-            const panel = menu.current
-            const button = trigger.current
-            button.popoverTargetElement = panel
-            function syncMenu() {
-              const open = panel.matches(':popover-open')
-              setExpanded(open)
-              if (!open) return
-              setNotice('')
-              refresh()
-              panel.focus()
-            }
-            panel.addEventListener('toggle', syncMenu)
             window.addEventListener('focus', refresh)
             return () => {
-              button.popoverTargetElement = null
-              panel.removeEventListener('toggle', syncMenu)
               window.removeEventListener('focus', refresh)
               sequence.current++
             }
-          }, [refresh, wide])
+          }, [refresh])
 
-          async function setAside({ id, since }) {
-            setSaving(true)
-            setNotice('')
+          const setAside = useCallback(async ({ id, since }) => {
             try {
               const response = await fetch('/api/dsh-focus', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, since }),
               })
-              if (!response.ok) throw new Error()
-              menu.current?.hidePopover()
-              trigger.current?.focus()
-            } catch {
-              setNotice('failed')
+              if (!response.ok) throw new Error(t('failed'))
             } finally {
-              setSaving(false)
               refresh()
             }
+          }, [refresh])
+
+          const kind = name + opener
+          useEffect(() => menus.register({
+            id: name, target: kind, order: 0,
+            observe: () => [list],
+            resolve({ focused, showList }) {
+              const items = list.getSnapshot()
+              const mode = focused ? 'all' : 'only'
+              const actions = [{ id: mode, label: t(mode), icon: { key: `${name}.${mode}` }, run: () => changeFilter(!focused) }]
+              if (!items?.length) return actions
+              if (!showList) actions.push({
+                id: 'open', label: t('open'), icon: { key: `${name}.open` },
+                children: items.map(({ id, label, archived }) => ({ id, label, disabled: archived, run: () => ctx.uiWorkspace.openSession(id) })),
+              })
+              actions.push({
+                id: 'aside', label: t('aside'), icon: { key: `${name}.aside` },
+                children: items.map(chat => ({ id: chat.id, label: chat.busy ? `${t('busy')}: ${chat.label}` : chat.label,
+                  disabled: chat.busy, failureLabel: t('failed'), run: () => setAside(chat) })),
+              })
+              return actions
+            },
+          }), [kind, list, changeFilter, setAside])
+
+          function openMenu(event) {
+            event.stopPropagation()
+            if (menus.opener.getSnapshot() === opener) return menus.close()
+            const { left, bottom } = event.currentTarget.getBoundingClientRect()
+            menus.open({ kind, value: { focused: onlyFocused, showList: filtered } }, { x: left, y: bottom }, { opener })
+            refresh()
           }
 
-          function positionMenu() {
-            const panel = menu.current
-            const rect = trigger.current.getBoundingClientRect()
-            panel.style.left = `${Math.max(8, rect.right - 312)}px`
-            panel.style.top = `${Math.max(8, Math.min(rect.bottom + 5, innerHeight - 265))}px`
-          }
-
-          const tooltip = onlyFocused ? title : `${title} · ${t('only')}`
-          const dots = h('button', { type: 'button', className: 'dsf-dots', ref: trigger, title: tooltip,
-            'data-full': atLimit, 'aria-label': tooltip, 'aria-haspopup': 'dialog', 'aria-controls': menuId,
-            'aria-expanded': expanded, onClick: positionMenu,
+          const dots = h('button', { type: 'button', className: 'dsf-dots', ref: trigger, title,
+            'aria-label': title, 'aria-haspopup': 'menu', 'aria-expanded': expanded,
+            onPointerDown: event => event.stopPropagation(), onClick: openMenu,
           }, [0, 1, 2].map(i => h('span', { key: i, 'aria-hidden': true, 'data-filled': i < count })))
 
           return h(Fragment, null,
             h('style', null, css),
-            wide ? h('div', { className: 'dsf-row' }, children, dots) : h(Fragment, null, children, dots),
-            h('div', { className: 'dsf-menu', ref: menu, id: menuId, popover: 'auto', role: 'dialog', 'aria-label': t('title'),
-              tabIndex: -1, onKeyDown(event) {
-                if (event.key !== 'Escape') return
-                event.stopPropagation()
-                event.preventDefault()
-                menu.current.hidePopover()
-                trigger.current.focus()
-              } },
-              h('header', null, title),
-              notice ? h('p', { role: 'status' }, t(notice)) :
-                atLimit ? h('p', null, t(chats.every(chat => chat.busy) ? 'allBusy' : 'full')) : count === 0 && h('p', null, t('empty')),
-              chats?.map((chat, i) => {
-                const disabled = archived.includes(chat.id)
-                const label = (disabled ? `${t('archived')}: ` : '') + getTitle(byId[chat.id], chat, i)
-                const action = t(chat.busy ? 'busy' : 'aside')
-                return h('section', { key: chat.id },
-                  h('button', { type: 'button', className: 'dsf-title', title: label, disabled, onClick() {
-                    menu.current.hidePopover()
-                    ctx.uiWorkspace.openSession(chat.id)
-                  } }, label),
-                  h('button', { type: 'button', className: 'dsf-aside', disabled: saving || chat.busy,
-                    'aria-label': `${action}: ${label}`, onClick: () => setAside(chat) }, action))
-              }),
-              h('label', { className: 'dsf-filter' },
-                h('input', { type: 'checkbox', checked: onlyFocused, onChange: event => changeFilter(event.target.checked) }), t('only'))))
+            wide ? h('div', { className: 'dsf-row' }, children, dots) : h(Fragment, null, children, dots))
         }
 
         const slot = 'sidebar.session.action'
