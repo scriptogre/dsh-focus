@@ -1,0 +1,23 @@
+{
+  "name": "dsh-focus",
+  "version": "1.0.0",
+  "description": "Keep three chats in focus in DeepSeek Harness.",
+  "type": "module",
+  "engines": { "dsh": "^0.3.0-rc.2" },
+  "scripts": { "test": "node --test" },
+  "exports": {
+    ".": "./parallel-sessions-limit/host.js",
+    "./client": "./parallel-sessions-limit/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["parallel-sessions-limit", "cordis.patch.yml", "locale", "icon.svg"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-sidebar", "@deepseek-ai/dsh-client-ui-workspace", "@deepseek-ai/dsh-client-locale"]
+    }
+  }
+}
