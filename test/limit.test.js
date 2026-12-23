@@ -11,7 +11,7 @@ const { DomainFacility } = require('@deepseek-ai/dsh-storage-domain')
 const { JsonStorageBackend } = require('@deepseek-ai/dsh-storage-json')
 const { Context, Service } = require('@deepseek-ai/cordis')
 
-async function setup(t) {
+async function setup(t, settings = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-focus-'))
   const backend = new JsonStorageBackend(dir)
   const storageDomain = new DomainFacility({ storage: { backend: { get: () => backend } }, emit() {} }, { backend: 'json' })
@@ -31,6 +31,8 @@ async function setup(t) {
   new Controller()
   const caller = ctx.extend({ invocation: 'caller' })
   const prompt = (sessionId, extras) => caller.sessionController.prompt({ sessionId, ...extras })
+  const configValues = { limitEnabled: true, maxSessions: 3, ...settings }
+  const config = Object.fromEntries(Object.keys(configValues).map(key => [key, { get: () => configValues[key] }]))
   const disposers = []
   let route, preStep, archived
   const host = {
@@ -57,24 +59,24 @@ async function setup(t) {
     await unload()
     await rm(dir, { recursive: true })
   })
-  await apply(host)
-  return { host, calls, agents, prompt, read, release, unload, preStep, archived }
+  await apply(host, config)
+  return { host, calls, agents, prompt, read, release, unload, preStep, archived, configValues }
 }
 
 test('three simultaneous wins, no fourth delivery, no queue, manual release and restart', async t => {
-  const { host, prompt, calls, read, release, unload, preStep } = await setup(t)
+  const { host, prompt, calls, read, release, unload, preStep, config } = await setup(t)
   const results = await Promise.allSettled(['a', 'b', 'c', 'd'].map(id => prompt(id)))
   assert.deepEqual(results.map(r => r.status), ['fulfilled', 'fulfilled', 'fulfilled', 'rejected'])
-  assert.match(results[3].reason.message, /Three chats/)
+  assert.match(results[3].reason.message, /Focus is full/)
   assert.deepEqual(calls, ['a', 'b', 'c'])
   await prompt('b')
-  await assert.rejects(host.commands.execute({ id: 'd' }), /Three chats/)
+  await assert.rejects(host.commands.execute({ id: 'd' }), /Focus is full/)
   assert.deepEqual(await preStep({ agent: { id: 'd' }, messages: [{ source: { kind: 'user' } }] }, assert.fail), { kind: 'reject' })
   assert.equal(await preStep({ agent: { id: 'd' }, messages: [{ source: { kind: 'schedule' } }] }, () => 'ok'), 'ok')
   const [first] = await read()
   await unload()
-  await apply(host)
-  await assert.rejects(prompt('d'), /Three chats/)
+  await apply(host, config)
+  await assert.rejects(prompt('d'), /Focus is full/)
   assert.equal(await release({ ...first, since: 0 }), 409)
   assert.equal(await release(first), 200)
   assert.deepEqual(calls, ['a', 'b', 'c', 'b'])
@@ -115,4 +117,14 @@ test('archiving a focused chat releases its slot', async t => {
   await archived({ sessionId: 'missing' })
   await prompt('d')
   assert.deepEqual((await read()).map(chat => chat.id), ['a', 'c', 'd'])
+})
+test('limit settings change the cap and can disable the limit', async t => {
+  const { prompt, configValues } = await setup(t, { maxSessions: 2 })
+  await prompt('a')
+  await prompt('b')
+  await assert.rejects(prompt('c'), /Focus is full/)
+  configValues.limitEnabled = false
+  await prompt('c')
+  configValues.limitEnabled = true
+  await assert.rejects(prompt('d'), /Focus is full/)
 })

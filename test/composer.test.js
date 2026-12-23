@@ -11,7 +11,9 @@ globalThis.window = { __ModuleLoader__: { load: entry => { client = entry.factor
 await import('../client.js')
 delete globalThis.window
 
-function setup(t, answer = {}) {
+function setup(t, answer = {}, settings = {}) {
+  const values = { limitEnabled: true, maxSessions: 3, suggestCapture: true, suggestNewSession: true, suggestSplit: true, suggestNeededHere: true, ...settings }
+  const config = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { get: () => value, getSnapshot: () => value, subscribe: () => () => {} }]))
   const ctx = new Context()
   const sent = [], requests = [], notices = [], created = []
   const state = { draft: 'Test login. Add a PDF export.', draftRev: 1, phase: 'plain', occurrences: [] }
@@ -39,7 +41,7 @@ function setup(t, answer = {}) {
     sessions, conversation: ctx.conversation, effect: register => disposers.push(register()),
     locale: { register() {}, bind: () => key => key },
     slots: { inject: (_, fn) => fn(), register(options) { if (options.name === 'conversation.input.dock') actions = options.inject('original') } },
-  })
+  }, config)
   t.after(() => { while (disposers.length) disposers.pop()() })
   t.mock.method(globalThis, 'fetch', async (path, opts) => {
     if (path === '/api/dsh-focus') return Response.json([])
@@ -126,4 +128,11 @@ test('aborted attempts never send, normal replies pass, unloading restores the s
   while (disposers.length) disposers.pop()()
   assert.equal((await send()).kind, 'success')
   assert.equal(requests.length, checked)
+})
+test('new session respects the configured session cap', async t => {
+  const { send, created, actions } = setup(t, {}, { maxSessions: 1 })
+  await send()
+  t.mock.method(globalThis, 'fetch', async path => path === '/api/dsh-focus' ? Response.json([{}]) : new Response(null, { status: 503 }))
+  await actions.act('start', { workspace: 'shop' })
+  assert.equal(created.length, 0)
 })

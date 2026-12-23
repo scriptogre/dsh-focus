@@ -1,11 +1,19 @@
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { z } from '../config.js'
 
 export const name = 'dsh-focus-parallel-sessions-limit'
 export const inject = ['agents', 'sessionController', 'commands', 'subagents', 'sessionQuery', 'connection', 'storageDomain']
+export const Config = z.object({
+  limitEnabled: z.boolean().default(true).volatile(),
+  maxSessions: z.number().min(1).max(10).step(1).default(3).volatile(),
+  suggestCapture: z.boolean().default(true).volatile(),
+  suggestNewSession: z.boolean().default(true).volatile(),
+  suggestSplit: z.boolean().default(true).volatile(),
+  suggestNeededHere: z.boolean().default(true).volatile(),
+})
 
-const limit = 3
-const full = 'Three chats are in focus. Open the dots beside New session to manage them.'
+const full = 'Focus is full. Open the dots beside New session to manage them.'
 
 // DSH 0.3 has no pre-inbox veto. Wrap only the three send methods, preserving each caller's Cordis context.
 function guardMethod(ctx, service, key, guard) {
@@ -44,7 +52,12 @@ async function findRoot(ctx, id) {
   throw new Error('Focus: circular subagent ancestry')
 }
 
-export async function apply(ctx) {
+export async function apply(ctx, config) {
+  const setting = (key, fallback) => {
+    const value = config?.[key]?.get?.()
+    return value === undefined ? fallback : value
+  }
+  const maxSessions = () => Math.max(1, Math.floor(setting('maxSessions', 3)))
   const require = createRequire(process.env.DSH_INSTALL_DIR ? join(process.env.DSH_INSTALL_DIR, 'package.json') : process.argv[1])
   const { RemoteError } = require('@deepseek-ai/dsh-typert-protocol')
   const { z } = require('zod')
@@ -75,9 +88,10 @@ export async function apply(ctx) {
   })
 
   async function admit(id, send) {
+    if (!setting('limitEnabled', true)) return send()
     let slot = slots.get(id)
     if (!slot) {
-      if (slots.size >= limit) throw new RemoteError('gateway/bad-request', full, {})
+      if (slots.size >= maxSessions()) throw new RemoteError('gateway/bad-request', full, {})
       // Reserve before yielding. Two tabs cannot both claim the last slot.
       slot = { since: Date.now(), pending: 0, accepted: false }
       slots.set(id, slot)
@@ -102,6 +116,7 @@ export async function apply(ctx) {
 
   // Cover interactive messages delivered directly to an Agent, without intercepting scheduled work.
   ctx.on('agent/pre-step', async ({ agent, messages }, next) => {
+    if (!setting('limitEnabled', true)) return next()
     if (!messages.some(m => m.source?.kind === 'user' || m.source?.kind === 'retry')) return next()
     const id = ctx.subagents.rootOf(agent).id
     if (slots.has(id) && !slots.get(id).removing) return next()
@@ -133,8 +148,9 @@ export async function apply(ctx) {
   })
 
   // Include work already in progress on first installation. Never interrupt an existing turn.
+  if (!setting('limitEnabled', true)) return
   for (const agent of ctx.agents.list()) {
-    if (slots.size >= limit) break
+    if (slots.size >= maxSessions()) break
     if (agent.status === 'running' && agent.session.header.origin !== 'subagent') await admit(agent.id, () => true)
   }
 }
