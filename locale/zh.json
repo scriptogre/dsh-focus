@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "专注",
-    "description": "所有工作区共享三个对话名额。在 Jev 中启用 One task per chat，可在发送前识别新任务。"
+    "description": "限制专注对话数量，在 Jev 中暂停新任务，并建议把内容放到哪里。"
   }
 }

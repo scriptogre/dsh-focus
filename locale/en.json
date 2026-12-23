@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Focus",
-    "description": "Keep up to three chats active. Enable One task per chat in Jev to catch side tasks before sending."
+    "description": "Keep focused chats within a configurable limit, pause side tasks in Jev, and suggest where they should go."
   }
 }
