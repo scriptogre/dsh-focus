@@ -1,52 +1,43 @@
 # dsh-focus
 
-Keep three chats in focus across all workspaces on one DeepSeek Harness Web host.
+Keep three chats in focus and one task per chat in DeepSeek Harness Web.
+
+## Components
+
+- **Parallel sessions limit** keeps three focused chats.
+- **Jev check** pauses clear side tasks.
+- **Suggestions** shows a card on paused drafts. Each suggestion registers into it: Needed here, Suggest split, Capture, and New session.
+- **Capture** saves suggested text to Todoist on the host.
 
 ## Parallel sessions limit
 
-`dsh-focus-parallel-sessions-limit` adds three dots to the New session row.
+The dots beside New session show focus. Sending or running a command claims a slot; reading and scheduled work do not.
+At three, a fourth send is refused. Set aside a chat from the menu, or archive it, to free a slot. Subagents share their parent's slot.
 
-- Each filled dot is one focused chat. Sending a message fills a dot. Reading does not.
-- The sidebar starts in **In focus**. Click the list icon for workspaces, search, and archive filters.
-- Click the dots and choose **Show focused chats** to return. Your browser remembers the view.
-- To free a dot, choose **Set aside** from the dots menu, then select a chat. This keeps its history.
-- Wait for a running chat and its subagents to finish before setting it aside.
-- At three, a fourth send is refused. Your draft stays in the composer. Nothing starts automatically.
+## One task per chat
 
-Finishing a reply, closing a tab, or restarting DSH does not release a dot. Subagents share the parent chat’s dot.
+Enable **One task per chat** in Jev settings. It starts off. Your first text request defines the task.
+Before sending a follow-up, Jev checks whether it adds a separate task. Only clear separate work pauses the draft; uncertain or failed checks let it send. Commands and subagent chats skip the check.
 
-## Keep one task per chat
+Jev receives your first request and follow-ups. Files stay out of the check.
 
-Enable **One task per chat** in Jev settings. It starts off. The three-chat limit works without Jev.
+Paused drafts show:
 
-Your first text request defines the task. Focus checks follow-ups when you send them, including Queue and Steer.
-Only a clear separate task pauses the draft.
+- **Capture** saves the text to Todoist Inbox through the local `managing-tasks` helper.
+- **New session** starts it in the same workspace if a slot is free; you stay in this chat.
+- **Suggest split** previews a separate sentence when Jev finds one.
+- **Needed here** sends the draft once without changing the task.
 
-- **Capture** saves the text to Todoist Inbox with the local `managing-tasks` helper.
-- **New session** starts the text in the same workspace if a slot is free. You stay in this chat.
-- **Suggest split** previews a separate sentence when Jev finds one. The rest stays unsent.
-- **Needed here** sends this draft once. It keeps the original task.
-
-Files stay in the composer when you move text. A failed transfer keeps the draft.
-
-Jev sends the first request and follow-up text to its configured provider and records them locally.
-Uncertain results, failed checks and texts over 8,000 characters pass through. Commands and subagent chats skip the check.
+A failed action keeps the draft.
 
 ## Install
 
-Add this GitHub source in **Plugins** on DSH Web `0.3.0-rc.2`:
-
-```text
-github:scriptogre/dsh-focus
-```
+Add `github:scriptogre/dsh-focus` in **Plugins** on DSH Web `0.3.0-rc.2`.
 
 ## Scope
 
-The slot limit stores chat IDs and admission timestamps in DSH storage.
+Focus stores slot IDs and timestamps in DSH storage. It wraps host send methods and Web `conversation.sendSession`, and restores them on unload. Recheck these wrappers after DSH upgrades.
 
-Focus wraps session prompts, subagent prompts and slash commands on the host. The task check wraps `conversation.sendSession` in Web.
-Unloading restores these methods. Check them after DSH upgrades.
+The limit covers interactive chats on this host. It counts running chats on installation without stopping them.
 
-The limit applies to interactive chats. It does not stop scheduled work, background processes, or other DSH hosts. Installation counts existing running chats up to three without stopping any work.
-
-Run `node --test` from a DSH shell with `DSH_INSTALL_DIR` set to the CLI package directory.
+Run `node --test` with `DSH_INSTALL_DIR` set to the CLI package directory.

@@ -1,3 +1,7 @@
 - insert:
     - id: dsh-focus-parallel-sessions-limit
       name: dsh-focus
+    - id: dsh-focus-jev-check
+      name: dsh-focus/jev-check
+    - id: dsh-focus-capture
+      name: dsh-focus/capture

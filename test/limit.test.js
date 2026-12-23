@@ -32,12 +32,15 @@ async function setup(t) {
   const caller = ctx.extend({ invocation: 'caller' })
   const prompt = (sessionId, extras) => caller.sessionController.prompt({ sessionId, ...extras })
   const disposers = []
-  let route, preStep
+  let route, preStep, archived
   const host = {
     storageDomain, sessionController: ctx.sessionController,
     inject() {},
     effect: register => disposers.push(register()),
-    on: (name, fn) => { if (name === 'agent/pre-step') preStep = fn },
+    on: (name, fn) => {
+      if (name === 'agent/pre-step') preStep = fn
+      if (name === 'workspace/session-archived') archived = fn
+    },
     connection: { fetch: { register: r => { route = r } } },
     agents: { list: () => agents, get: id => agents.find(agent => agent.id === id) },
     commands: { execute: async () => ({ result: { kind: 'success' } }) },
@@ -55,7 +58,7 @@ async function setup(t) {
     await rm(dir, { recursive: true })
   })
   await apply(host)
-  return { host, calls, agents, prompt, read, release, unload, preStep }
+  return { host, calls, agents, prompt, read, release, unload, preStep, archived }
 }
 
 test('three simultaneous wins, no fourth delivery, no queue, manual release and restart', async t => {
@@ -100,4 +103,16 @@ test('failed sends release reservations; active children share and protect their
   resolve()
   await sending
   assert.equal(await release(first), 200)
+})
+
+test('archiving a focused chat releases its slot', async t => {
+  const { prompt, read, archived } = await setup(t)
+  await prompt('a')
+  await prompt('b')
+  await prompt('c')
+  await archived({ sessionId: 'b' })
+  assert.deepEqual((await read()).map(chat => chat.id), ['a', 'c'])
+  await archived({ sessionId: 'missing' })
+  await prompt('d')
+  assert.deepEqual((await read()).map(chat => chat.id), ['a', 'c', 'd'])
 })
