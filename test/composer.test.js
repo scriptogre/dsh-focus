@@ -5,11 +5,10 @@ import test from 'node:test'
 
 const require = createRequire(join(process.env.DSH_INSTALL_DIR, 'package.json'))
 const { Context, Service } = require('@deepseek-ai/cordis')
-
 // Exercise the send path and dock actions without rendering the Web UI.
 let client
 globalThis.window = { __ModuleLoader__: { load: entry => { client = entry.factory(() => ({})) } } }
-await import('../parallel-sessions-limit/client.js')
+await import('../client.js')
 delete globalThis.window
 
 function setup(t, answer = {}) {
@@ -26,10 +25,7 @@ function setup(t, answer = {}) {
   class Conversation extends Service {
     constructor() { super(ctx, 'conversation') }
     input = { for: () => shell }
-    async sendSession(target, text, files, mode) {
-      sent.push({ target, text, files, mode })
-      return { kind: 'success' }
-    }
+    async sendSession(target, text, files, mode) { sent.push({ target, text, files, mode }); return { kind: 'success' } }
   }
   new Conversation()
   const disposers = []
@@ -37,29 +33,22 @@ function setup(t, answer = {}) {
   const sessions = {
     scope: id => id,
     create: async options => { created.push(options); return 'fresh' },
-    retain: id => ({ ready: Promise.resolve({ session: { prompt: async content => {
-      sent.push({ id, content })
-      return { ok: true }
-    } } }), release() {} }),
+    retain: id => ({ ready: Promise.resolve({ session: { prompt: async content => { sent.push({ id, content }); return { ok: true } } } }), release() {} }),
   }
   client.apply({
     sessions, conversation: ctx.conversation, effect: register => disposers.push(register()),
     locale: { register() {}, bind: () => key => key },
-    slots: { inject: (_, fn) => fn(), register(options) {
-      if (options.name === 'conversation.input.dock') actions = options.inject('original')
-    } },
+    slots: { inject: (_, fn) => fn(), register(options) { if (options.name === 'conversation.input.dock') actions = options.inject('original') } },
   })
   t.after(() => { while (disposers.length) disposers.pop()() })
   t.mock.method(globalThis, 'fetch', async (path, opts) => {
     if (path === '/api/dsh-focus') return Response.json([])
     const request = JSON.parse(opts.body)
     requests.push(request)
-    if (request.action === 'capture') return Response.json({ captured: true })
+    if (path === '/api/dsh-focus/capture') return Response.json({ captured: true })
     return answer ? Response.json(answer) : new Response(null, { status: 204 })
   })
-  function send(mode = 'steer', signal = new AbortController().signal) {
-    return ctx.conversation.sendSession(session, state.draft, ['file'], mode, signal)
-  }
+  const send = (mode = 'steer', signal = new AbortController().signal) => ctx.conversation.sendSession(session, state.draft, ['file'], mode, signal)
   return { send, shell, state, sent, requests, created, notices, actions, session, disposers }
 }
 
@@ -82,7 +71,7 @@ test('Suggest split captures only the side request and leaves the rest unsent', 
   await send()
   const task = actions.getTask()
   await Promise.all([task.move('capture', null, true), task.move('capture', null, true)])
-  assert.deepEqual(requests[1], { action: 'capture', id: 'original', text: 'Add a PDF export.' })
+  assert.deepEqual(requests[1], { text: 'Add a PDF export.' })
   assert.equal(requests.length, 2)
   assert.equal(state.draft, 'Test login.')
   assert.equal(sent.length, 0)
@@ -104,8 +93,7 @@ test('full slots and failed captures keep the draft', async t => {
   const { send, created, state, actions, notices } = setup(t)
   const text = state.draft
   await send()
-  t.mock.method(globalThis, 'fetch', async path => path === '/api/dsh-focus'
-    ? Response.json([{}, {}, {}]) : new Response(null, { status: 503 }))
+  t.mock.method(globalThis, 'fetch', async path => path === '/api/dsh-focus' ? Response.json([{}, {}, {}]) : new Response(null, { status: 503 }))
   await actions.getTask().move('start')
   await actions.getTask().move('capture')
   assert.equal(created.length, 0)

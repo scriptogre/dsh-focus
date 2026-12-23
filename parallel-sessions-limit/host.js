@@ -1,6 +1,5 @@
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
-import { registerTaskCheck } from './one-task.js'
 
 export const name = 'dsh-focus-parallel-sessions-limit'
 export const inject = ['agents', 'sessionController', 'commands', 'subagents', 'sessionQuery', 'connection', 'storageDomain']
@@ -55,7 +54,6 @@ export async function apply(ctx) {
   ctx.effect(() => () => domain.close())
   const chats = domain.table('chats')
   const slots = new Map(Array.from(chats.entries(), ([id, since]) => [id, { since, accepted: true, pending: 0 }]))
-  ctx.inject(['jev'], registerTaskCheck)
 
   function isRunning(id) {
     return ctx.agents.list().some(agent => agent.status === 'running' && ctx.subagents.rootOf(agent).id === id)
@@ -70,6 +68,11 @@ export async function apply(ctx) {
       slot.removing = false
     }
   }
+
+  ctx.on('workspace/session-archived', ({ sessionId }) => {
+    const slot = slots.get(sessionId)
+    if (slot) return release(sessionId, slot)
+  })
 
   async function admit(id, send) {
     let slot = slots.get(id)
