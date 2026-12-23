@@ -6,7 +6,8 @@ Keep three chats in focus and one task per chat in DeepSeek Harness Web.
 
 - **Parallel sessions limit** keeps three focused chats.
 - **Jev check** pauses clear side tasks.
-- **Suggestions** offer Capture, New session, Suggest split, and Needed here.
+- **Suggestions** shows a card on paused drafts. Each suggestion registers into it: Needed here, Suggest split, Capture, and New session.
+- **Capture** saves suggested text to Todoist on the host.
 
 ## Parallel sessions limit
 

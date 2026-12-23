@@ -8,12 +8,12 @@
   "exports": {
     ".": "./parallel-sessions-limit/host.js",
     "./jev-check": "./jev-check/host.js",
-    "./suggestions": "./suggestions/host.js",
+    "./capture": "./capture/host.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["client.js", "parallel-sessions-limit", "jev-check", "suggestions", "cordis.patch.yml", "locale", "icon.svg"],
+  "files": ["client.js", "parallel-sessions-limit", "jev-check", "capture", "cordis.patch.yml", "locale", "icon.svg"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {

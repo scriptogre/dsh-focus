@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { apply, captureTask } from '../suggestions/host.js'
+import { apply, captureTask } from '../capture/host.js'
 
 function route() {
   let handler

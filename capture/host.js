@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
-export const name = 'dsh-focus-suggestions'
+export const name = 'dsh-focus-capture'
 export const inject = ['connection']
 
 const maxLength = 8000

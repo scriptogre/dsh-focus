@@ -69,8 +69,7 @@ test('repeated Enter cannot bypass a hold; Needed here sends the original once',
 test('Suggest split captures only the side request and leaves the rest unsent', async t => {
   const { send, state, sent, requests, actions } = setup(t, { split: { start: 12, end: 29 } })
   await send()
-  const task = actions.getTask()
-  await Promise.all([task.move('capture', null, true), task.move('capture', null, true)])
+  await Promise.all([actions.act('capture', { part: true }), actions.act('capture', { part: true })])
   assert.deepEqual(requests[1], { text: 'Add a PDF export.' })
   assert.equal(requests.length, 2)
   assert.equal(state.draft, 'Test login.')
@@ -81,7 +80,7 @@ test('new session starts with just the draft and keeps concurrent edits here', a
   const { send, shell, state, sent, created, actions } = setup(t)
   await send('queue')
   const text = state.draft
-  const moving = actions.getTask().move('start', 'shop')
+  const moving = actions.act('start', { workspace: 'shop' })
   shell.setDraft('Do not lose this edit.')
   await moving
   assert.deepEqual(created, [{ workspaceId: 'shop' }])
@@ -94,8 +93,8 @@ test('full slots and failed captures keep the draft', async t => {
   const text = state.draft
   await send()
   t.mock.method(globalThis, 'fetch', async path => path === '/api/dsh-focus' ? Response.json([{}, {}, {}]) : new Response(null, { status: 503 }))
-  await actions.getTask().move('start')
-  await actions.getTask().move('capture')
+  await actions.act('start')
+  await actions.act('capture')
   assert.equal(created.length, 0)
   assert.equal(state.draft, text)
   assert.deepEqual(notices.map(([level]) => level), ['error', 'error'])

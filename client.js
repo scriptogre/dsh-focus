@@ -234,8 +234,17 @@ window.__ModuleLoader__.load({
         } catch { if (!signal.aborted) shell.notify('info', t('unchecked')) }
         if (signal.aborted || shell.state.getSnapshot().draftRev !== draftRev) return { kind: 'error' }
         if (!result) return submit()
-        holds.set(shell, { shell, id: sessionId, revision: draftRev, mode, draft,
-          split: draft === text && !occurrences.length ? result.split : null, once: false, busy: false })
+        const task = { shell, revision: draftRev, mode, draft, split: draft === text && !occurrences.length ? result.split : null, once: false, busy: null }
+        task.isCurrent = () => {
+          const state = shell.state.getSnapshot()
+          return holds.get(shell) === task && state.draftRev === draftRev && state.phase === 'plain'
+        }
+        task.sendOnce = () => {
+          if (!task.isCurrent() || task.busy) return
+          task.once = true
+          shell.submit(mode)
+        }
+        holds.set(shell, task)
         return { kind: 'error' }
       }
       if (typeof send !== 'function') return
@@ -250,93 +259,122 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function registerSuggestions(ctx, t, holds, limit) {
+    // Generic card for a held draft. Each suggestion type registers itself with add().
+    function registerSuggestions(ctx, t, holds) {
       const service = ctx.conversation[Symbol.for('cordis.original')] ?? ctx.conversation
-      const { count, fetchChats } = limit
-      function attach(task) {
-        if (task.move) return task
-        const current = () => {
-          const state = task.shell.state.getSnapshot()
-          return holds.get(task.shell) === task && state.draftRev === task.revision && state.phase === 'plain'
-        }
-        task.sendOnce = () => {
-          if (!current() || task.busy) return
-          task.once = true
-          task.shell.submit(task.mode)
-        }
-        task.move = async (action, workspace, preview) => {
-          if (!current() || task.busy) return
-          task.busy = true
-          const part = preview && task.split
-          const text = part ? task.draft.slice(part.start, part.end).trim() : task.draft
-          try {
-            if (action === 'capture') {
-              const response = await post('/api/dsh-focus/capture', { text }, AbortSignal.timeout(20000))
-              if (!response.ok) throw new Error()
-            } else {
-              if ((await fetchChats()).length >= 3) throw new Error()
-              const id = await ctx.sessions.create({ workspaceId: workspace })
-              const ref = ctx.sessions.retain(id, { source: 'controllerOperation' })
-              try {
-                const { session } = await ref.ready
-                if (!(await session.prompt([{ type: 'text', text }], 'queue')).ok) throw new Error()
-              } finally { ref.release() }
-            }
-            if (current()) {
-              holds.delete(task.shell)
-              task.shell.setDraft(part ? (task.draft.slice(0, part.start) + task.draft.slice(part.end)).trim() : '')
-            }
-            task.shell.notify('info', t(action === 'capture' ? 'captured' : 'started'))
-          } catch { task.shell.notify('error', t(action === 'capture' ? 'captureError' : 'startError')) }
-          finally { task.busy = false }
-        }
-        return task
+      const items = []
+      function add(item) {
+        ctx.effect(() => {
+          items.push(item)
+          items.sort((a, b) => a.order - b.order)
+          return () => items.splice(items.indexOf(item), 1)
+        })
       }
-      function TaskCard({ task, input, id, useWorkspaces }) {
+
+      // A `move` suggestion takes the draft (or its split part) out of this chat once it succeeds.
+      async function act(task, id, view = {}) {
+        const item = items.find(i => i.id === id)
+        if (!item || !task.isCurrent() || task.busy) return
+        if (!item.move) return item.run(task, view)
+        task.busy = id
+        const part = view.part && task.split
+        const text = part ? task.draft.slice(part.start, part.end).trim() : task.draft
+        try {
+          await item.move(text, view)
+          if (task.isCurrent()) {
+            holds.delete(task.shell)
+            task.shell.setDraft(part ? (task.draft.slice(0, part.start) + task.draft.slice(part.end)).trim() : '')
+          }
+          task.shell.notify('info', t(item.done))
+        } catch { task.shell.notify('error', t(item.failed)) }
+        finally { task.busy = null }
+      }
+
+      function Card({ task, input, id, useWorkspaces }) {
         const workspace = useWorkspaces(s => s.items.find(w => w.sessionIds.includes(id))?.workspaceId)
-        const used = useSyncExternalStore(count.subscribe, count.getSnapshot)
         const [busy, setBusy] = useState(null)
-        const [preview, setPreview] = useState(false)
-        const split = preview && task.split
-        useEffect(() => { void fetchChats().catch(() => count.update(null)) }, [])
-        async function move(action) {
-          setBusy(action)
-          await task.move(action, workspace, preview)
-          setBusy(null)
+        const [part, setPart] = useState(false)
+        const view = { task, input, workspace, busy, part: part && Boolean(task.split), setPart }
+        const states = items.map(item => item.use?.())
+        async function run(item) {
+          if (item.move) setBusy(item.id)
+          await act(task, item.id, view)
+          if (item.move) setBusy(null)
         }
-        const todoist = h('svg', { width: 19, height: 19, viewBox: '0 0 24 24', 'aria-hidden': true },
-          h('rect', { width: 24, height: 24, rx: 5, fill: '#e44332' }),
-          h('path', { d: 'M1 6l6 3.4L19 3M1 11l6 3.4L19 8M1 16l6 3.4L19 13', stroke: 'white', strokeWidth: 1.8, fill: 'none' }))
-        const locked = used == null || used >= 3
+        const buttons = slot => items.map((item, i) => item.slot !== slot || item.hidden?.(view, states[i]) ? null
+          : h('button', { key: item.id, type: 'button', disabled: !!busy || item.disabled?.(view, states[i]),
+            title: item.title?.(view, states[i]), 'aria-label': item.ariaLabel, onClick: () => run(item) },
+          item.icon?.(), busy === item.id ? t('wait') : item.label(view, states[i])))
         return h('section', { className: 'dsf-task', 'aria-label': t('separate'), 'aria-busy': Boolean(busy) },
           h('style', null, taskCss),
-          h('header', null, h('span', { role: 'status' }, t(split ? 'move' : 'separate')),
-            h('button', { type: 'button', disabled: !!busy, title: t('sendOnce'), onClick: task.sendOnce }, t('needed'))),
-          split && h('p', null, input.draft.slice(task.split.start, task.split.end).trim()),
-          h('div', { className: 'dsf-choices' },
-            h('button', { type: 'button', disabled: !!busy, onClick: () => move('capture'), 'aria-label': `Todoist: ${t('capture')}` },
-              todoist, t(busy === 'capture' ? 'wait' : 'capture')),
-            h('button', { type: 'button', disabled: !!busy || locked, onClick: () => move('start'),
-              title: locked ? t(used == null ? 'unavailable' : 'full') : undefined },
-              t(busy === 'start' ? 'wait' : 'start'), h('small', null, used == null ? '…' : `${used}/3`))),
-          (task.split || input.attachmentIds.length > 0) && h('footer', null,
-            task.split && h('button', { type: 'button', disabled: !!busy, onClick: () => setPreview(!preview) }, t(preview ? 'whole' : 'split')),
-            input.attachmentIds.length > 0 && t('textOnly')))
+          h('header', null, h('span', { role: 'status' }, t(view.part ? 'move' : 'separate')), ...buttons('header')),
+          view.part && h('p', null, input.draft.slice(task.split.start, task.split.end).trim()),
+          h('div', { className: 'dsf-choices' }, ...buttons('main')),
+          h('footer', null, ...buttons('footer'), input.attachmentIds.length > 0 && t('textOnly')))
       }
+
       const dock = 'conversation.input.dock'
       ctx.slots.inject(dock, () => ctx.slots.register({
         name: dock, id: name, order: 30,
-        inject: id => ({ getTask() {
-          const scope = ctx.sessions.scope(id)
-          const task = scope && holds.get(service.input.for(scope))
-          return task && attach(task)
-        } }),
+        inject: id => {
+          const getTask = () => {
+            const scope = ctx.sessions.scope(id)
+            return scope && holds.get(service.input.for(scope))
+          }
+          return { getTask, act: (itemId, view) => { const task = getTask(); return task && act(task, itemId, view) } }
+        },
       }, ({ session, input, useWorkspaces, getTask }) => {
         if (input.phase !== 'plain') return null
         const task = getTask()
         if (!task || task.revision !== input.draftRev) return null
-        return h(TaskCard, { key: `${session.sessionId}:${input.draftRev}`, task, input, id: session.sessionId, useWorkspaces })
+        return h(Card, { key: `${session.sessionId}:${input.draftRev}`, task, input, id: session.sessionId, useWorkspaces })
       }))
+      return { add }
+    }
+
+    function registerNeededHere(suggestions, t) {
+      suggestions.add({ id: 'needed', order: 0, slot: 'header', label: () => t('needed'), title: () => t('sendOnce'),
+        run: task => task.sendOnce() })
+    }
+
+    function registerSplit(suggestions, t) {
+      suggestions.add({ id: 'split', order: 0, slot: 'footer', hidden: view => !view.task.split,
+        label: view => t(view.part ? 'whole' : 'split'), run: (task, view) => view.setPart?.(!view.part) })
+    }
+
+    function registerCapture(suggestions, t) {
+      suggestions.add({
+        id: 'capture', order: 10, slot: 'main', ariaLabel: `Todoist: ${t('capture')}`, done: 'captured', failed: 'captureError',
+        icon: () => h('svg', { width: 19, height: 19, viewBox: '0 0 24 24', 'aria-hidden': true },
+          h('rect', { width: 24, height: 24, rx: 5, fill: '#e44332' }),
+          h('path', { d: 'M1 6l6 3.4L19 3M1 11l6 3.4L19 8M1 16l6 3.4L19 13', stroke: 'white', strokeWidth: 1.8, fill: 'none' })),
+        label: () => t('capture'),
+        async move(text) {
+          if (!(await post('/api/dsh-focus/capture', { text }, AbortSignal.timeout(20000))).ok) throw new Error()
+        },
+      })
+    }
+
+    function registerNewSession(ctx, suggestions, t, { count, fetchChats }) {
+      suggestions.add({
+        id: 'start', order: 20, slot: 'main', done: 'started', failed: 'startError',
+        use() {
+          useEffect(() => { void fetchChats().catch(() => count.update(null)) }, [])
+          return useSyncExternalStore(count.subscribe, count.getSnapshot)
+        },
+        label: (view, used) => [t('start'), h('small', { key: 'used' }, used == null ? '…' : `${used}/3`)],
+        disabled: (view, used) => used == null || used >= 3,
+        title: (view, used) => used == null ? t('unavailable') : used >= 3 ? t('full') : undefined,
+        async move(text, view) {
+          if ((await fetchChats()).length >= 3) throw new Error()
+          const id = await ctx.sessions.create({ workspaceId: view.workspace })
+          const ref = ctx.sessions.retain(id, { source: 'controllerOperation' })
+          try {
+            const { session } = await ref.ready
+            if (!(await session.prompt([{ type: 'text', text }], 'queue')).ok) throw new Error()
+          } finally { ref.release() }
+        },
+      })
     }
 
     return {
@@ -350,7 +388,11 @@ window.__ModuleLoader__.load({
         const holds = new WeakMap()
         const limit = registerLimit(ctx, t)
         registerCheck(ctx, t, holds)
-        registerSuggestions(ctx, t, holds, limit)
+        const suggestions = registerSuggestions(ctx, t, holds)
+        registerNeededHere(suggestions, t)
+        registerSplit(suggestions, t)
+        registerCapture(suggestions, t)
+        registerNewSession(ctx, suggestions, t, limit)
       },
     }
   },

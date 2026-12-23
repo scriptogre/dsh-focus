@@ -3,5 +3,5 @@
       name: dsh-focus
     - id: dsh-focus-jev-check
       name: dsh-focus/jev-check
-    - id: dsh-focus-suggestions
-      name: dsh-focus/suggestions
+    - id: dsh-focus-capture
+      name: dsh-focus/capture
