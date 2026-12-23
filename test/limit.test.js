@@ -35,6 +35,7 @@ async function setup(t) {
   let route, preStep
   const host = {
     storageDomain, sessionController: ctx.sessionController,
+    inject() {},
     effect: register => disposers.push(register()),
     on: (name, fn) => { if (name === 'agent/pre-step') preStep = fn },
     connection: { fetch: { register: r => { route = r } } },
